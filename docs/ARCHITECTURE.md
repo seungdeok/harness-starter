@@ -120,7 +120,8 @@ git add <변경 파일…> && git commit && git push -u origin HEAD && python3 <
 - **discuss / approve** — 대화형 stage, 사람과의 대화가 곧 실행이라 headless 불가
 - **implement-red 완료 직후** — 테스트가 올바른 이유로 실패하는지 사람이 확인
 - **commit-push** — 커밋 메시지·판단이 필요한 명령 stage
-- 스킬 stage 실패 시
+- 스킬 stage 실패 시 — 그 stage 에 `status: error` 와 사유(stderr, 없으면 stdout 끝 300자 · 30분 초과 시 `timeout`)를 남겨요
+- **blocked** stage — 서브세션이나 사람이 `block --reason` 으로 남긴 사람 개입 대기. `unblock` 전엔 서브세션을 띄우지 않아요
 
 권장 사용: **approve 까지 대화형으로 확정**한 뒤, implement 구간만 자동으로 굴려요:
 
@@ -147,6 +148,8 @@ python3 <pipeline.py> run   # red 실행 → 멈춤(실패 확인) → 다시 ru
 ```
 
 `cursor` 가 현재 stage 인덱스예요. red/green record 는 `hint` 필드(TDD 지시문)를 추가로 가져요.
+`status` 는 `pending`/`completed` 외에 `error`(실패)·`blocked`(사람 개입 대기)가 있고, 둘은 `reason`·`marked_at` 을
+함께 가져요. `unblock` 은 `pending` 으로 되돌리고, `advance` 는 두 필드를 지우며 `completed` 로 넘겨요 (issue #47).
 `phases/` 아래는 `plan.md` 까지 전부 커밋하지 않아요. gitignore 규칙도 두지 않아서 `git status` 에
 untracked 로 뜨는 게 정상이에요 (ADR-005, CLAUDE.md §6).
 

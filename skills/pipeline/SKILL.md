@@ -162,6 +162,7 @@ origin 이 없어 base 를 못 찾는 레포에서는 차단 대신 경고만 �
 ## 주의
 
 - 전용 worktree 를 만든 경우, 모든 `status`/`advance` 는 그 worktree 안에서 실행해야 `phase.json` 을 찾아요.
-- stage 가 실패하면 그 자리에서 멈추고, 고친 뒤 `status` 부터 다시.
+- stage 가 실패하면 그 자리에서 멈추고, 고친 뒤 `status` 부터 다시. `run` 이 실패시킨 stage 는 `status: error` 와 사유가 `phase.json` 에 남아요.
+- 사람 개입(API 키·외부 인증·수동 설정)이 필요해 진행할 수 없으면 `pipeline.py block --reason "<사유>"` 로 남기고 멈춰요. 해결되면 `pipeline.py unblock` 후 이어가요 — `run` 은 blocked stage 를 건너뛰지 않고 멈춰요.
 - phase.json(`phases/<slug>/phase.json`)이 어느 stage 까지 왔는지 기억하므로, 중간에 끊겨도 이어서 진행할 수 있어요.
 - headless `run` 은 새 phase 를 처음부터 자동으로 끝까지 돌리는 게 아니라 **resume 전용** 헬퍼예요 — discuss·approve·implement-red 처럼 사람 확인이 필요한 stage 에서는 멈춰요.

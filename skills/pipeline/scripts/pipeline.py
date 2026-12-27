@@ -13,6 +13,8 @@ Usage:
     python3 pipeline.py status [phase]
     python3 pipeline.py advance [phase] [--summary "..."]
     python3 pipeline.py run [phase]      # headless: 남은 stage 자동 실행
+    python3 pipeline.py block [phase] --reason "..."   # 사람 개입 대기로 표시
+    python3 pipeline.py unblock [phase]  # blocked/error → pending
     python3 pipeline.py done <phase>     # worktree 제거 + 브랜치 정리 (compound 미수행이면 거부)
     python3 pipeline.py selftest
 """
@@ -21,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timezone, timedelta
@@ -238,6 +241,7 @@ def mark_advance(doc: dict, summary: str | None = None) -> dict:
     stage = doc["stages"][i]
     stage["status"] = "completed"
     stage["completed_at"] = _stamp()
+    stage.pop("reason", None); stage.pop("marked_at", None)
     if summary:
         stage["summary"] = summary
     doc["cursor"] = i + 1
@@ -246,13 +250,31 @@ def mark_advance(doc: dict, summary: str | None = None) -> dict:
     return doc
 
 
-def run_prompt(doc: dict) -> str:
+def mark_stage(doc: dict, status: str, reason: str | None = None) -> dict:
+    """현재 stage 를 error(실패)·blocked(사람 개입 대기)로 표시하거나 pending 으로 되돌린다.
+    둘 다 사유가 있어야 다음 사람이 무엇을 할지 안다 — 사유 없이 표시하지 않는다 (issue #47)."""
+    i = doc["cursor"]
+    if i >= len(doc["stages"]):
+        return doc
+    s = doc["stages"][i]
+    s["status"] = status
+    if status == "pending":
+        s.pop("reason", None); s.pop("marked_at", None)
+    else:
+        s["reason"] = reason
+        s["marked_at"] = _stamp()
+    return doc
+
+
+def run_prompt(doc: dict, script: str = "pipeline.py") -> str:
     """run 이 claude -p 서브세션에 넘기는 프롬프트. 서브세션은 이 대화를 모르므로
     계획 문서 위치와 앞 stage 들의 summary 를 실어 보낸다 (issue #46).
     CLAUDE.md·GUARDRAILS 는 cwd=ROOT 라 자동 로드되므로 다시 넣지 않는다."""
     s = doc["stages"][doc["cursor"]]
     lines = [f"{s['action']} — phase '{doc['phase']}' {s['name']} 작업. {s.get('hint', '')}".rstrip(),
-             f"계획 문서: phases/{doc['phase']}/plan.md"]
+             f"계획 문서: phases/{doc['phase']}/plan.md",
+             f"사람 개입(API 키·외부 인증·수동 설정)이 필요하면 작업을 멈추고 "
+             f"`python3 {shlex.quote(script)} block {doc['phase']} --reason \"<사유>\"` 를 실행한 뒤 종료하세요."]
     done = [f"- {d['name']}: {d['summary']}" for d in doc["stages"][:doc["cursor"]] if d.get("summary")]
     if done:
         lines += ["완료된 stage 요약:", *done]
@@ -315,6 +337,10 @@ def _show_next(doc: dict):
     print(f"  ▶ [{i + 1}/{len(doc['stages'])}] {s['name']} — {kind}: {s['action']}")
     if s.get("hint", ""):
         print(f"    {s['hint']}")
+    if s["status"] == "blocked":
+        print(f"    ⏸ blocked: {s.get('reason')} — 해결 후 `pipeline.py unblock`.")
+    elif s["status"] == "error":
+        print(f"    ✗ error: {s.get('reason')} — 고친 뒤 다시 실행(run 이면 재실행).")
     if s["name"] in INTERACTIVE_STAGES:
         print(f"    대화형: 이 세션에서 사용자와 진행 후 `pipeline.py advance` 로 넘어가세요.")
     elif s["action"].startswith("/"):
@@ -386,6 +412,16 @@ def cmd_status(arg):
 def cmd_advance(arg, summary):
     f = _resolve(arg)
     doc = mark_advance(_read(f), summary)
+    _write(f, doc)
+    _show_next(doc)
+
+
+def cmd_mark(arg, status, reason=None):
+    f = _resolve(arg)
+    doc = _read(f)
+    if doc["cursor"] >= len(doc["stages"]):
+        sys.exit(f"  '{doc['phase']}' 는 모든 stage 가 끝나 표시할 stage 가 없어요.")
+    doc = mark_stage(doc, status, reason)
     _write(f, doc)
     _show_next(doc)
 
@@ -471,6 +507,8 @@ def cmd_run(arg):
     while doc["cursor"] < len(doc["stages"]):
         s = doc["stages"][doc["cursor"]]
         name, action = s["name"], s["action"]
+        if s["status"] == "blocked":
+            sys.exit(f"  ⏸ '{name}' blocked: {s.get('reason')}\n    해결 후 `pipeline.py unblock` → 다시 run.")
         if name in INTERACTIVE_STAGES:
             # 대화형 stage(discuss/approve)는 사람과의 대화가 곧 실행 — headless 불가.
             sys.exit(f"  ⏸ '{name}' 은 대화형 stage 예요. 대화형 세션에서 진행 후 advance 하세요.")
@@ -478,16 +516,27 @@ def cmd_run(arg):
             # 명령 stage(commit-push 등)는 메시지·판단이 필요해 headless 자동화 대상이 아님.
             sys.exit(f"  ⏸ '{name}' 은 명령 stage 예요. 직접 실행 후 advance:\n    {action}")
         print(f"  ▶ {name}: {action}")
-        r = subprocess.run(
-            ["claude", "-p", "--dangerously-skip-permissions", run_prompt(doc)],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=1800,
-        )
+        try:
+            r = subprocess.run(
+                ["claude", "-p", "--dangerously-skip-permissions",
+                 run_prompt(doc, str(Path(sys.argv[0]).resolve()))],
+                cwd=str(ROOT), capture_output=True, text=True, timeout=1800,
+            )
+        except subprocess.TimeoutExpired:
+            r = subprocess.CompletedProcess([], 124, "", "timeout 1800s")
         (f.parent / f"stage-{name}-output.json").write_text(
             json.dumps({"stage": name, "exitCode": r.returncode,
                         "stdout": r.stdout, "stderr": r.stderr},
                        indent=2, ensure_ascii=False), encoding="utf-8")
+        fresh = _read(f)  # 서브세션이 `block` 을 불렀을 수 있다 — 그 기록을 덮어쓰지 않는다.
+        if fresh["cursor"] < len(fresh["stages"]) and fresh["stages"][fresh["cursor"]]["status"] == "blocked":
+            sys.exit(f"  ⏸ '{name}' blocked: {fresh['stages'][fresh['cursor']].get('reason')}\n"
+                     f"    해결 후 `pipeline.py unblock` → 다시 run.")
         if r.returncode != 0:
-            sys.exit(f"  ✗ '{name}' 실패 (code {r.returncode}). 고친 뒤 다시 run.")
+            tail = (r.stderr or r.stdout).strip()[-300:] or f"exit {r.returncode}"
+            _write(f, mark_stage(doc, "error", tail))
+            sys.exit(f"  ✗ '{name}' 실패 (code {r.returncode}). 고친 뒤 다시 run.\n"
+                     f"    로그: {f.parent / f'stage-{name}-output.json'}")
         doc = mark_advance(doc)
         _write(f, doc)
         print(f"  ✓ {name}")
@@ -565,6 +614,22 @@ def selftest():
     rp["cursor"] = 1
     rp["stages"][0].pop("summary")
     assert "완료된 stage 요약" not in run_prompt(rp)
+    # mark_stage — error/blocked 는 사유와 함께 남고, unblock·advance 가 지운다 (issue #47).
+    ms = new_phase_doc("데모")
+    mark_stage(ms, "blocked", "API 키 필요")
+    st = ms["stages"][0]
+    assert st["status"] == "blocked" and st["reason"] == "API 키 필요" and "marked_at" in st
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        _show_next(ms)
+    assert "blocked: API 키 필요" in buf.getvalue()
+    mark_stage(ms, "pending")
+    assert st["status"] == "pending" and "reason" not in st and "marked_at" not in st
+    mark_stage(ms, "error", "exit 1")
+    mark_advance(ms)
+    assert st["status"] == "completed" and "reason" not in st
+    assert "python3 /x/pipeline.py block 데모 --reason" in run_prompt(ms, "/x/pipeline.py")
+    assert "'/x y/pipeline.py' block" in run_prompt(ms, "/x y/pipeline.py")  # 공백 경로는 쿼팅
     assert _slug("Share Fortune!!") == "share-fortune"
     # worktree 경로 규칙 (issue #40) — 기본은 레포 형제 디렉토리.
     assert _wt_path(Path("/p/r"), "a-b") == Path("/p/r-worktrees/a-b")
@@ -645,6 +710,10 @@ def main():
     p = sub.add_parser("status"); p.add_argument("phase", nargs="?")
     p = sub.add_parser("advance"); p.add_argument("phase", nargs="?"); p.add_argument("--summary")
     p = sub.add_parser("run"); p.add_argument("phase", nargs="?")
+    p = sub.add_parser("block", help="현재 stage 를 사람 개입 대기로 표시")
+    p.add_argument("phase", nargs="?"); p.add_argument("--reason", required=True)
+    p = sub.add_parser("unblock", help="blocked/error stage 를 pending 으로 되돌림")
+    p.add_argument("phase", nargs="?")
     p = sub.add_parser("done"); p.add_argument("phase")
     p.add_argument("--force", action="store_true", help="compound 미수행이어도 정리 강행")
     sub.add_parser("selftest")
@@ -658,6 +727,10 @@ def main():
         cmd_advance(a.phase, a.summary)
     elif a.cmd == "run":
         cmd_run(a.phase)
+    elif a.cmd == "block":
+        cmd_mark(a.phase, "blocked", a.reason)
+    elif a.cmd == "unblock":
+        cmd_mark(a.phase, "pending")
     elif a.cmd == "done":
         cmd_done(a.phase, a.force)
     elif a.cmd == "selftest":
