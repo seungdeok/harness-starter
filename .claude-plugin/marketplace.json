@@ -8,7 +8,7 @@
     {
       "name": "harness",
       "source": "./",
-      "description": "phase pipeline 하네스 (pipeline·make-pr·make-issue·setup)"
+      "description": "phase pipeline 하네스 (pipeline·setup)"
     }
   ]
 }

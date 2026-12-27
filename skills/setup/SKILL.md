@@ -308,7 +308,7 @@ A(가이드라인)를 `~/.claude/CLAUDE.md` 에 넣었으면 **모든 프로젝�
 
 ### 이어서 알아둘 것
 
-- **docs 경로 진행 방식**: 답변한 경로가 `.claude/settings.local.json` 의 `env.HARNESS_DOCS_PATH` 에 저장됐고, make-pr(문서 동기화)·compound(교훈 기록) 등 harness 스킬이 이 값을 읽어요. 바꾸려면 이 파일을 수정하거나 `/harness:setup` 을 다시 실행하면 돼요. 이 파일은 gitignore 대상이라 팀원도 각자 `/harness:setup` 을 한 번 실행해야 해요.
+- **docs 경로 진행 방식**: 답변한 경로가 `.claude/settings.local.json` 의 `env.HARNESS_DOCS_PATH` 에 저장됐고, `pipeline.py done` 의 compound 게이트가 이 값을 읽어요. 바꾸려면 이 파일을 수정하거나 `/harness:setup` 을 다시 실행하면 돼요. 이 파일은 gitignore 대상이라 팀원도 각자 `/harness:setup` 을 한 번 실행해야 해요.
 - **plugin 활성화 공유**: 팀원도 쓰려면 각자 `.claude/settings.local.json` 에 활성화 설정을 넣어야 해요 (커밋되는 `.claude/settings.json` 에 넣으면 보안상 무시돼요):
 
   ```json
