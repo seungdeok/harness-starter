@@ -6,6 +6,7 @@
 
 ## 2026-12-27
 
+- **stage 에 `error`·`blocked` 상태가 생겼어요.** `run` 이 실패시킨 stage 는 사유와 함께 `error` 로 남고, 사람 개입(API 키·외부 인증·수동 설정)이 필요하면 `pipeline.py block --reason "..."` 로 `blocked` 를 남겨요 — `status` 가 둘을 보여주고 `run` 은 blocked 에서 멈춰요. 되돌리기는 `pipeline.py unblock` (#47).
 - `pipeline.py run` 이 띄우는 헤드리스 서브세션이 **계획 문서 경로(`phases/<slug>/plan.md`)와 앞 stage 들의 `advance --summary` 를 프롬프트로 받아요.** 지금까지는 stage 이름만 받아서 approve 된 계획이 어디 있는지도 몰랐어요 (#46).
 
 ## 2026-11-22
