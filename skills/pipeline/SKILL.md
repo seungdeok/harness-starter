@@ -105,10 +105,17 @@ python3 <pipeline.py 경로> status
 - **stage 별 실행법**:
   - `discuss` (대화형): 이슈·요구사항을 자유 대화로 정리하고, 핵심 합의를 `advance --summary` 에 기록해요. 범위가 phase 이름·TDD 선택과 어긋나게 바뀌면 새 이름으로 재-init 해요(기존 worktree 정리 후); TDD 플래그를 바꿀 때도 재-init 해요.
   - `plan`: 계획을 `phases/<slug>/plan.md` 에 저장해요(approve·verify 의 기준 문서 — 로컬 작업 산출물이라 커밋하지 않아요).
+    `run` 의 서브세션은 이 대화를 모르고 `plan.md` 에 기대요. 그래서 이렇게 써요 (`pipeline.py` 의 `STAGE_HINTS["plan"]` 은 이 규칙의 요약 — 고치면 함께 갱신):
+    - 대화를 참조하지 않아요 — "앞서 논의한 대로" 대신 필요한 정보를 문서에 다 적어요.
+    - 작업 전에 읽을 파일 경로를 적어요.
+    - 한 번에 한 영역만 다뤄요 — 여러 모듈을 동시에 건드려야 하면 나눠요.
+    - 인터페이스와 꼭 지킬 규칙(보안·데이터 무결성 등)까지만 정하고 구현 방식은 맡겨요.
+    - 완료 조건은 exit code 로 성공/실패가 갈리는 명령으로 적어요 — "잘 동작해야 한다"는 안 돼요.
+    - 주의사항은 "X 하지 마라. 이유: Y" 형식으로 적어요.
   - `approve` (대화형): `phases/<slug>/plan.md` 를 AskUserQuestion 으로 승인받아요. 거절되면 cursor 롤백 없이 그 자리에서 문서를 수정하고 다시 승인받아요.
   - `implement-red`: 실패하는 테스트만 작성하고, 올바른 이유로 실패하는지 확인한 뒤 `advance`. 구현 코드는 작성하지 않아요.
   - `implement-green`: 최소 구현으로 테스트를 통과시킨 뒤 `advance`. red 에서 만든 테스트를 수정해서 통과시키는 건 금지예요.
-  - `verify`: `/verify` 로 검증해요. 테스트 통과를 재확인하는 게 아니라 `plan.md` 의 수용 기준과 실제 동작을 증거로 검증해요(green 과 구별되는 기준).
+  - `verify`: `/verify` 로 검증해요. 테스트 통과를 재확인하는 게 아니라 `plan.md` 의 수용 기준과 실제 동작을 증거로 검증해요(green 과 구별되는 기준). `plan.md` 완료 조건의 명령을 실제로 돌려 **명령과 exit code** 를 `advance --summary` 에 남기고(`run` 에선 서브세션의 마지막 출력이 summary 가 돼요), 조건을 뒤집어 결과가 바뀌는지 역방향으로 확인해요. 실패한 명령이 있으면 `advance` 하지 말고 `block --reason` 으로 멈춰요.
 - **CEO만/Eng만 하기로 한 경우** → 원치 않는 review stage 에서는 스킬을 실행하지 말고 그냥 건너뛰어요:
   `python3 <pipeline.py 경로> advance --summary "생략"`
 
