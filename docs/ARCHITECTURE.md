@@ -129,6 +129,10 @@ git add <변경 파일…> && git commit && git push -u origin HEAD && python3 <
 python3 <pipeline.py> run   # red 실행 → 멈춤(실패 확인) → 다시 run → green·verify → commit-push 앞에서 멈춤
 ```
 
+서브세션은 이 대화를 모르므로 프롬프트에 **계획 문서 경로와 앞 stage 들의 `--summary`** 가 실려요.
+`CLAUDE.md` 와 그 `@import`(setup 이 넣었다면 `GUARDRAILS.md` 포함)는 worktree root 에서 띄우니 자동 로드돼 다시 넣지 않아요. plugin 의 Bash 가드 훅도
+`--dangerously-skip-permissions` 아래에서 그대로 걸려요(1회 실증, issue #46).
+
 `run` 은 스킬 stage 마다 `phases/<slug>/stage-<name>-output.json` 에 로그를 남기고,
 멈춘 자리에서 사람이 처리 후 다시 `run`/`advance` 하면 이어서 진행해요.
 
