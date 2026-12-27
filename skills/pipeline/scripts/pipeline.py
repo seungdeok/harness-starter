@@ -246,6 +246,19 @@ def mark_advance(doc: dict, summary: str | None = None) -> dict:
     return doc
 
 
+def run_prompt(doc: dict) -> str:
+    """run 이 claude -p 서브세션에 넘기는 프롬프트. 서브세션은 이 대화를 모르므로
+    계획 문서 위치와 앞 stage 들의 summary 를 실어 보낸다 (issue #46).
+    CLAUDE.md·GUARDRAILS 는 cwd=ROOT 라 자동 로드되므로 다시 넣지 않는다."""
+    s = doc["stages"][doc["cursor"]]
+    lines = [f"{s['action']} — phase '{doc['phase']}' {s['name']} 작업. {s.get('hint', '')}".rstrip(),
+             f"계획 문서: phases/{doc['phase']}/plan.md"]
+    done = [f"- {d['name']}: {d['summary']}" for d in doc["stages"][:doc["cursor"]] if d.get("summary")]
+    if done:
+        lines += ["완료된 stage 요약:", *done]
+    return "\n".join(lines)
+
+
 def _blocking(status_lines: list[str]) -> list[str]:
     """`git status --porcelain` 줄에서 '정리해도 되는 것'이 아닌 경로만 골라낸다.
     phases/ 는 done 이 지워도 되는 자기 산출물(CLAUDE.md §6), 나머지는 사용자 작업이다.
@@ -465,9 +478,8 @@ def cmd_run(arg):
             # 명령 stage(commit-push 등)는 메시지·판단이 필요해 headless 자동화 대상이 아님.
             sys.exit(f"  ⏸ '{name}' 은 명령 stage 예요. 직접 실행 후 advance:\n    {action}")
         print(f"  ▶ {name}: {action}")
-        prompt = f"{action} — phase '{doc['phase']}' {name} 작업. {s.get('hint', '')}".rstrip()
         r = subprocess.run(
-            ["claude", "-p", "--dangerously-skip-permissions", prompt],
+            ["claude", "-p", "--dangerously-skip-permissions", run_prompt(doc)],
             cwd=str(ROOT), capture_output=True, text=True, timeout=1800,
         )
         (f.parent / f"stage-{name}-output.json").write_text(
@@ -543,6 +555,16 @@ def selftest():
     with redirect_stdout(buf):
         _show_next(fresh)
     assert "일부만 커밋" in buf.getvalue()  # 통째 커밋 대신 범위를 물어본다
+    # run_prompt — 서브세션이 계획 위치와 앞 stage summary 를 받는다 (issue #46).
+    rp = new_phase_doc("데모")
+    rp["cursor"] = 5  # implement-red
+    rp["stages"][0]["summary"] = "요구사항 합의"
+    p = run_prompt(rp)
+    assert "phases/데모/plan.md" in p and "- discuss: 요구사항 합의" in p and "RED" in p
+    assert "- plan:" not in p  # summary 없는 stage 는 싣지 않는다
+    rp["cursor"] = 1
+    rp["stages"][0].pop("summary")
+    assert "완료된 stage 요약" not in run_prompt(rp)
     assert _slug("Share Fortune!!") == "share-fortune"
     # worktree 경로 규칙 (issue #40) — 기본은 레포 형제 디렉토리.
     assert _wt_path(Path("/p/r"), "a-b") == Path("/p/r-worktrees/a-b")
