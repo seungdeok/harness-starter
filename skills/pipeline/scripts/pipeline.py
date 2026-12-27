@@ -63,7 +63,8 @@ STAGES = [
     ("implement", "/ultrawork"),
     ("verify", "/verify"),
     ("commit-push", "커밋 범위 확인 후 git commit && git push -u origin HEAD"),
-    ("make-pr", "/make-pr"),
+    # PR 스킬은 번들하지 않는다 — 사용자가 가진 같은 역할 스킬이 우선이다 (ADR-017).
+    ("make-pr", "PR 생성 — 설치된 PR 스킬 우선, 없으면 gh pr create --draft --fill"),
     ("compound", "/ce-compound"),
 ]
 
@@ -512,8 +513,9 @@ def cmd_run(arg):
         if name in INTERACTIVE_STAGES:
             # 대화형 stage(discuss/approve)는 사람과의 대화가 곧 실행 — headless 불가.
             sys.exit(f"  ⏸ '{name}' 은 대화형 stage 예요. 대화형 세션에서 진행 후 advance 하세요.")
-        if not action.startswith("/"):
+        if not action.startswith("/") or name == "make-pr":
             # 명령 stage(commit-push 등)는 메시지·판단이 필요해 headless 자동화 대상이 아님.
+            # make-pr 은 이름으로도 막는다 — ADR-017 이전 phase.json 은 action 이 아직 "/make-pr" 이다.
             sys.exit(f"  ⏸ '{name}' 은 명령 stage 예요. 직접 실행 후 advance:\n    {action}")
         print(f"  ▶ {name}: {action}")
         try:

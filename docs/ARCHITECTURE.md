@@ -18,7 +18,6 @@
 skills/
   pipeline/         파이프라인 스킬 + scripts/pipeline.py (단일 소스)
   setup/            설치 마법사 + templates/ (대상 레포로 뿌리는 scaffold 원본)
-  make-pr/ make-issue/
 hooks/              PreToolUse(Bash) 가드 — 파괴적 git·파이프 검증·git add -A 차단 (ADR-016)
 scripts/            check-prose.py — 산문(SKILL.md·CLAUDE.md 미러) 결정론적 검사 (CI 전용, plugin 런타임 아님)
 .claude/skills/     gstack 벤더 스킬 (plan-ceo-review·plan-eng-review) — plugin 미포함
@@ -55,7 +54,7 @@ compound 만 CLAUDE.md 5장이 `/ce-compound` 를 지정.
 | implement-green  | `/ultrawork` (OMC, TDD)                  | 최소 구현으로 테스트 통과 (red 테스트 수정 금지) |
 | verify           | `/verify` (OMC)                          | `plan.md` 수용 기준·실제 동작을 증거로 검증      |
 | commit-push      | 범위 확인 → `git add <파일> && commit && push` | 커밋 범위를 먼저 확인받고(`git add -A` 금지) 푸시 |
-| make-pr          | `/make-pr`                               | 현재 브랜치로 draft PR                           |
+| make-pr          | 설치된 PR 스킬 → 없으면 `gh pr create --draft --fill` | 현재 브랜치로 draft PR (ADR-017)  |
 | compound         | `/ce-compound`                           | 교훈을 `solutions/` 에 기록 (CLAUDE.md 5장)      |
 
 > **plan review 선택** — `init` 이 한 번 물어봐서(`[Y/n]`) plan-review(ceo/eng) 두 stage 를
@@ -120,6 +119,7 @@ git add <변경 파일…> && git commit && git push -u origin HEAD && python3 <
 - **discuss / approve** — 대화형 stage, 사람과의 대화가 곧 실행이라 headless 불가
 - **implement-red 완료 직후** — 테스트가 올바른 이유로 실패하는지 사람이 확인
 - **commit-push** — 커밋 메시지·판단이 필요한 명령 stage
+- **make-pr** — 어느 PR 스킬을 쓸지 고르는 명령 stage (ADR-017)
 - 스킬 stage 실패 시 — 그 stage 에 `status: error` 와 사유(stderr, 없으면 stdout 끝 300자 · 30분 초과 시 `timeout`)를 남겨요
 - **blocked** stage — 서브세션이나 사람이 `block --reason` 으로 남긴 사람 개입 대기. `unblock` 전엔 서브세션을 띄우지 않아요
 

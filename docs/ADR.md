@@ -36,6 +36,7 @@ harness 는 **남의 레포에서 도는 plugin** 이다. 대상의 언어도 �
 - [ADR-014](#adr-014) — `CLAUDE.md` 템플릿을 가이드라인/문서참조 두 조각으로 쪼개고, 조각별 scope 를 허용하되 조합은 2개만 둔다 (issue #38)
 - [ADR-015](#adr-015) — worktree 위치를 선택 가능하게 하고, `done` 은 지우는 대신 정리 명령을 안내한다 (issue #40)
 - [ADR-016](#adr-016) — 파괴적 git 명령·파이프 검증·`git add -A` 는 plugin 의 PreToolUse 훅으로 강제한다
+- [ADR-017](#adr-017) — PR·이슈 생성 스킬을 번들하지 않고, `make-pr` stage 는 사용자의 PR 스킬을 우선한다
 
 ---
 
@@ -88,6 +89,7 @@ harness 는 **남의 레포에서 도는 plugin** 이다. 대상의 언어도 �
 **결정**: 두 스킬이 본문을 만들기 전에 레포 템플릿을 탐색한다. PR 은 단일 파일(`.github`/`docs`/루트의 `pull_request_template.md`)과 다중 디렉토리(`.github/PULL_REQUEST_TEMPLATE/*.md`)를 모두 훑고, 이슈는 `.github/ISSUE_TEMPLATE/*.md` 와 레거시 단일 파일을 훑는다. 찾으면 헤딩 구조를 그대로 두고 내용만 채우고, 못 찾을 때만 스킬에 명시된 기본 형식을 쓴다. 이슈 템플릿은 `.md` 만 지원하고 `.yml`(Issue Forms)은 fallback 으로 보낸다. 라벨은 `gh label list` 로 존재를 확인해 있는 것만 붙이고, 없으면 조용히 생략한다(자동 생성하지 않는다). 탐색 명령은 `ls`+glob 이 아니라 `find` 로 통일한다.
 **이유**: 스킬 서술("레포 템플릿 형식에 맞춰")과 실제 동작(하드코딩 본문)이 어긋나 있었다. harness 는 다른 레포에 설치되는 plugin 이라, 템플릿 구조가 다른 레포에서 조용히 틀린 본문을 만들어낸다. `gh pr create --template` 위임은 설치된 gh 2.7.0 에 없고 대화형 에디터 prefill 전용이라 비대화형 `--body` 흐름과 충돌해 탈락했다. 탐색 로직을 공유 문서로 DRY 화하는 안도 호출 지점이 2곳뿐이고 plugin 스킬이 각자 로드되어 상대 참조가 보장되지 않아 탈락했다. `find` 통일은 zsh 에서 glob 매칭 실패가 `2>/dev/null` 을 뚫고 에러를 내기 때문이다.
 **트레이드오프**: `.yml` Issue Forms 를 쓰는 레포는 여전히 fallback 본문을 받는다 → 폼 파싱은 구조 변환이 필요해 범위에서 제외. 라벨을 조용히 생략하므로 의도한 라벨이 안 붙어도 사용자가 모를 수 있다 → 생성 전 최종 확인 단계에서 라벨을 함께 보여주는 것으로 완화. `gh label list --limit 100` 이라 라벨이 100개를 넘는 레포는 뒤쪽이 누락될 수 있다.
+**후속**: 두 스킬은 [ADR-017](#adr-017) 로 **삭제됐다**. 템플릿을 읽는 동작도 함께 사라졌고, PR 은 사용자가 가진 PR 스킬이나 `gh pr create --fill` 로 만든다.
 **관련 노트**: [skill-prose-commands.md](solutions/skill-prose-commands.md)
 
 ---
@@ -190,3 +192,11 @@ harness 는 **남의 레포에서 도는 plugin** 이다. 대상의 언어도 �
 **결정**: plugin 루트에 `hooks/hooks.json` + `hooks/bash-guard.py`(stdlib 파이썬)를 두어 Bash 도구 호출 **직전**에 다음을 `permissionDecision: "deny"` 로 거부한다 — `git stash`(`list`/`show` 제외)·워킹트리 `git restore`·`git clean`·`git reset --hard`·`git checkout .`, `git add -A`/`.`/`--all` 과 `phases/`·`.omc/` 스테이징, 실행기(`pnpm`·`npx`·`tsc`·`pytest` 등)로 시작하는 검증 명령 뒤의 파이프(`pipefail` 이 있으면 허용). 거부 사유는 `[harness bash-guard]` 접두어를 달고 올바른 대안을 적어, 모델이 읽고 다시 시도하게 한다. 커밋 서명(`Co-Authored-By`) 금지 같은 **개인 취향 규칙은 넣지 않는다** — 공개 plugin 설치자에게 강제할 근거가 없다.
 **이유**: §철학 의 "강제는 규범으로" 는 **대상 레포에 런타임 의존을 만들지 않기 위해서**였다(lefthook·CI 를 뿌리면 대상 툴체인에 묶인다). plugin 훅은 plugin 캐시 안에서 돌고 대상 레포에 파일·설정을 하나도 남기지 않으므로 그 근거에 걸리지 않는다. 반면 규범만으로는 막지 못하는 실패가 있다 — `pnpm lint | tail -20` 은 `tail` 의 exit 0 을 넘겨 린트 실패를 통과로 기록하고, 린트 전후로 stash 를 넣고 빼는 체인은 린트 실패 시 다른 세션의 변경을 stash 에 남긴다. 둘 다 에이전트가 출력을 줄이거나 작업트리를 정리하려는 선의에서 나오는 명령이라 문서 규칙으로는 "지켜지길 기대하는" 단계에 머문다. CLAUDE.md §6 의 `git add -A` 금지도 [ADR-005](#adr-005) 가 "범위 확인 절차로 막는다"고 했던 같은 종류의 규범이라 함께 올린다.
 **트레이드오프**: **python3 가 설치자 PC 의 전제가 된다** — `pipeline.py` 가 이미 같은 전제라 새 의존은 아니다(jq 는 쓰지 않는다 — jq 가 없는 환경에서 다른 훅이 조용히 no-op 이 된 것을 실측했다). 훅은 **명령 문자열 전체**를 정규식으로 보므로 문자열 안에 등장만 해도 막는다 — `echo` 인자·heredoc 본문·`claude -p` 프롬프트에 금지 명령이 적혀 있으면 막히는 것을 이 ADR 을 쓰는 동안 실제로 겪었다. 셸 파싱을 넣으면 정확해지지만 YAGNI 로 두고, 우회는 입력을 파일로 넘기는 것이다. 반대 방향 오탐(`echo lint | tail`·`grep test src | head`)은 "실행기로 시작하는 세그먼트"로 좁혀 없앴다. 사용자가 정말 stash 가 필요하면 터미널에서 직접 실행해야 한다 — 의도된 비용. 규칙 판정은 `python3 hooks/bash-guard.py --test`(deny 14·allow 13) 로 CI 가 덮지만, "Claude Code 가 이 출력을 읽고 실제로 막는가"는 CI 로 못 덮는다 → `claude -p --setting-sources project --plugin-dir .` 로 글로벌 훅을 뺀 세션에서 `[harness bash-guard]` 사유로 거부되고 stash 가 0건인 것을 1회 실증했다(단위 테스트는 출력 모양만 본다 — 도구가 실제로 그 출력을 읽고 막는지는 세션에서만 보인다). 검토했으나 버린 안: **Stop 훅으로 미완료 단계 종료 차단**(`pipeline.py` 의 human gate 와 판정 지점이 이중화된다 — [ADR-013](#adr-013) 축), **PostToolUse 로 검증 결과를 파일에 기록**(`phase.json` 의 stage summary 가 같은 역할), **규칙을 `.claude/settings.json` 템플릿으로 대상 레포에 뿌리기**(대상 레포에 설정 의존 — GUARDRAILS 2026-08-01).
+
+---
+
+<a id="adr-017"></a>
+### ADR-017: PR·이슈 생성 스킬을 번들하지 않고, `make-pr` stage 는 사용자의 PR 스킬을 우선한다
+**결정**: `skills/make-pr/`·`skills/make-issue/` 를 삭제한다. 파이프라인의 `make-pr` stage 는 스킬 stage 에서 명령 stage 로 바뀌고, `skills/pipeline/SKILL.md` 지침으로 "사용 가능한 스킬 목록에 PR 생성 스킬이 있으면 그것, 없으면 `gh pr create --draft --fill`"을 따른다. stage 이름(`make-pr`)은 유지한다 — 진행 중인 `phase.json` 이 그대로 읽힌다.
+**이유**: 같은 역할의 스킬이 사용자 환경에 이미 있으면(예: compound-engineering 의 `ce-commit-push-pr`) 그쪽이 우선이어야 하는데, "PR 만들어줘" 같은 트리거가 겹칠 때 스킬 간 우선순위를 정하는 설정이 마땅치 않다. 번들 스킬을 빼는 것이 충돌을 원인에서 없앤다. 어느 PR 스킬이 있는지는 에이전트가 컨텍스트로 이미 아는 사실이라 코드로 탐지하지 않는다([ADR-007](#adr-007) 과 같은 축). `make-issue` 는 파이프라인 어디에서도 쓰이지 않았다.
+**트레이드오프**: fallback 경로(`gh pr create --fill`)는 레포 PR 템플릿을 읽지 않고([ADR-006](#adr-006) 의 PR 쪽이 사라진다), `make-pr` 이 하던 PRD/ADR/ARCHITECTURE 동기화 확인과 stacked PR opt-in 도 없어진다 — 문서 동기화는 리뷰와 compound 루프가 메꾸는 것으로 본다. 이미 진행 중인 phase 의 `phase.json`(과 setup 을 재실행하지 않은 project scope 복사본이 만드는 새 phase)은 옛 action `/make-pr` 을 들고 있어 없는 스킬을 가리킨다 → 마이그레이션하지 않고, `run` 이 action 이 아니라 **stage 이름**으로 `make-pr` 에서 멈추게 해 없는 스킬로 `claude -p` 를 띄우지 않는다. 사람이 PR 을 만들고 `advance` 하면 된다. 위임한 PR 스킬이 커밋·푸시까지 하는 종류(`ce-commit-push-pr`)면 commit-push 에서 사용자가 고른 커밋 범위를 넘어설 수 있다 → SKILL.md 에 draft 로 만들고 미커밋 변경은 커밋하지 말라고 지시하는 것으로 막는다(규범, 기계적 강제 없음). 검토했으나 버린 안: **`ce-commit-push-pr` 에 위임**(compound-engineering 이 하드 의존이 된다), **트리거 문구만 제거하고 스킬 유지**(이름 충돌·역할 중복이 그대로 남는다), **파이프라인 SKILL.md 로 절차 흡수**(번들을 줄이려는 목적과 반대로 같은 절차가 남는다).

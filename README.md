@@ -52,7 +52,7 @@ setup 이 아래 세 가지를 묻고 초기화해요:
 ## docs 경로 가이드
 
 - setup 에서 답한 경로가 `.claude/settings.local.json` 의 `env.HARNESS_DOCS_PATH` 에 저장돼요 (gitignore 대상 — 개발자 로컬 전용, 팀원도 각자 setup 실행).
-- `make-pr`(문서 동기화 확인), compound(교훈 기록) 등 harness 스킬이 이 값을 읽어요 (환경변수 우선, 파일 fallback).
+- `pipeline.py done` 의 compound 게이트가 이 값을 읽어요 (환경변수 우선, 파일 fallback).
 - 변경 방법: `.claude/settings.local.json` 을 직접 수정하거나 `/harness:setup` 재실행.
 
 ```json
@@ -82,7 +82,6 @@ plugin 활성화 설정은 보안상 커밋되는 `.claude/settings.json` 에 �
 | ---- | ---- |
 | `.claude-plugin/plugin.json`·`marketplace.json` | plugin/marketplace 매니페스트 (이 레포 자체가 plugin) |
 | `skills/pipeline/` | phase 파이프라인 스킬 + `scripts/pipeline.py`(의존성 0 stage 체커, cwd 기준 git root 에 `phases/<slug>/phase.json` 생성) |
-| `skills/make-pr/`·`skills/make-issue/` | draft PR / 이슈 생성 스킬 |
 | `skills/setup/` | 설치 마법사 + scaffold 템플릿(PRD/ADR/ARCHITECTURE·solutions·CLAUDE 섹션) |
 | `.claude/skills/` | gstack 벤더 스킬 `plan-ceo-review`·`plan-eng-review` (plugin 미포함, 이 레포 전용) |
 | `.claude/settings.json` | 위험 명령 차단 훅 |
@@ -101,7 +100,7 @@ Claude에게 시키면 돼요:
 | 다음 stage | "**다음 stage 진행해**" / "advance 해줘" |
 | 현재 위치 | "**지금 어느 stage야?**" |
 | TDD 생략 | "이 phase는 **TDD 빼고** 시작해줘" |
-| 자동 이어가기(headless) | "approve 이후 구간 **run으로 이어서 돌려**" (`run`은 resume 전용 — discuss·approve·implement-red 직후·commit-push에서 멈춰요) |
+| 자동 이어가기(headless) | "approve 이후 구간 **run으로 이어서 돌려**" (`run`은 resume 전용 — discuss·approve·implement-red 직후·commit-push·make-pr에서 멈춰요) |
 
 자세한 내용은 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -122,6 +121,7 @@ Claude에게 시키면 돼요:
 | --- | --- | --- | --- |
 | plan-review-ceo/eng | `/plan-ceo-review`·`/plan-eng-review` | **gstack** | `--no-review` 로 고정 (묻지 않아요) |
 | compound (파이프라인 밖) | `/ce-compound`·`/ce-code-review` | **compound-engineering@compound-engineering-plugin** | 교훈 기록을 손으로 `docs/solutions/` 에 씀 |
+| make-pr | 설치된 PR 생성 스킬 (예: `ce-commit-push-pr`) | 아무거나 | 인증된 `gh` 로 `gh pr create --draft --fill` (ADR-017) |
 | `done` 의 머지 판정 | `gh` CLI | GitHub CLI | 노트 내용 비교로 자동 폴백 |
 
 ## 파이프라인 이후 — compound 와 정리
