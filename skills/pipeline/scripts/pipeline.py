@@ -73,8 +73,20 @@ REVIEW_STAGES = {"plan-review-ceo", "plan-review-eng"}
 COMPOUND_STAGE = "compound"  # 교훈 기록(CLAUDE.md 5장). /ce-compound 로 수동 실행이라 생략 가능.
 INTERACTIVE_STAGES = {"discuss", "approve"}  # 사람과의 대화가 곧 실행 — headless 불가.
 
-# TDD 시 implement 자리에 splice 되는 record 쌍. hint 는 red/green 전용 optional 필드라
-# 접근은 항상 s.get("hint", ""). 문구의 원본은 SKILL.md §2 — 수정 시 함께 갱신.
+# stage 지시문. hint 는 optional 필드라 접근은 항상 s.get("hint", "") — status 출력과
+# run 프롬프트에 함께 실린다. 문구의 원본은 SKILL.md §2 — 수정 시 함께 갱신.
+# init 때 phase.json 에 복사되므로 진행 중 phase 에는 반영되지 않는다.
+STAGE_HINTS = {
+    # plan.md 는 이 대화를 모르는 run 서브세션도 읽는다 (issue #49).
+    "plan": "plan.md 는 이 대화를 모르는 세션이 읽는다: 대화를 참조하지 말고 필요한 정보를 다 적기, "
+            "작업 전에 읽을 파일 경로 명시, 한 번에 한 영역만, 인터페이스와 꼭 지킬 규칙까지만 정하기, "
+            "완료 조건은 exit code 로 성공/실패가 갈리는 명령으로, 주의사항은 \"X 하지 마라. 이유: Y\" 형식.",
+    "verify": "plan.md 완료 조건의 명령을 실제로 돌려 명령과 exit code 를 남기기(대화형은 advance --summary, "
+              "run 은 마지막 출력이 summary 가 된다). 조건을 뒤집어 결과가 바뀌는지 역방향 확인. "
+              "실패한 명령이 있으면 advance 하지 말고 block --reason 으로 멈추기.",
+}
+
+# TDD 시 implement 자리에 splice 되는 record 쌍.
 TDD_PAIR = [
     {"name": "implement-red", "action": "/ultrawork",
      "hint": "RED: 실패하는 테스트만 먼저 작성하고, 올바른 이유로 실패하는지 확인. 구현 코드는 건드리지 않기."},
@@ -225,7 +237,10 @@ def new_phase_doc(slug: str, include_review: bool = True, include_compound: bool
             # TDD: implement 자리에 red/green 을 splice — 항상 정확히 한 구현 경로만 남는다.
             stages.extend({**s, "status": "pending"} for s in TDD_PAIR)
         else:
-            stages.append({"name": n, "action": a, "status": "pending"})
+            rec = {"name": n, "action": a, "status": "pending"}
+            if n in STAGE_HINTS:
+                rec["hint"] = STAGE_HINTS[n]
+            stages.append(rec)
     return {
         "phase": slug,
         "branch": _branch(slug),
@@ -539,8 +554,12 @@ def cmd_run(arg):
             _write(f, mark_stage(doc, "error", tail))
             sys.exit(f"  ✗ '{name}' 실패 (code {r.returncode}). 고친 뒤 다시 run.\n"
                      f"    로그: {f.parent / f'stage-{name}-output.json'}")
-        doc = mark_advance(doc)
-        _write(f, doc)
+        if fresh["cursor"] > doc["cursor"]:
+            doc = fresh  # 서브세션이 스스로 advance 했다 — 그 summary 를 덮어쓰지 않는다.
+        else:
+            # 서브세션의 마지막 출력을 summary 로 남긴다 — verify 의 명령·exit code 기록이 여기 남는다 (#49).
+            doc = mark_advance(fresh, summary=r.stdout.strip()[-1000:] or None)
+            _write(f, doc)
         print(f"  ✓ {name}")
         if name == "implement-red":
             # RED 의 성공 조건(올바른 이유로 실패하는 테스트)은 exit code 로 판정 불가 —
@@ -565,7 +584,12 @@ def selftest():
     red, green = doc["stages"][5], doc["stages"][6]
     assert red["action"] == "/ultrawork" and green["action"] == "/ultrawork"
     assert red.get("hint") and green.get("hint")
-    assert doc["stages"][0].get("hint", "") == ""  # hint 는 red/green 전용 optional
+    assert doc["stages"][0].get("hint", "") == ""  # hint 는 optional
+    # plan/verify hint — plan.md 자기완결 규칙과 완료 조건 실행 (issue #49).
+    by = {s["name"]: s for s in doc["stages"]}
+    assert "exit code" in by["plan"]["hint"] and "대화를 참조하지" in by["plan"]["hint"]
+    assert "exit code" in by["verify"]["hint"]
+    assert by["plan"]["action"] == "/plan"  # action 은 그대로
     for i in range(len(doc["stages"])):
         assert doc["cursor"] == i
         mark_advance(doc, summary=f"s{i}")
@@ -613,7 +637,8 @@ def selftest():
     p = run_prompt(rp)
     assert "phases/데모/plan.md" in p and "- discuss: 요구사항 합의" in p and "RED" in p
     assert "- plan:" not in p  # summary 없는 stage 는 싣지 않는다
-    rp["cursor"] = 1
+    rp["cursor"] = 1  # plan — 서브세션 프롬프트에도 작성 규칙이 실린다
+    assert "대화를 참조하지" in run_prompt(rp)
     rp["stages"][0].pop("summary")
     assert "완료된 stage 요약" not in run_prompt(rp)
     # mark_stage — error/blocked 는 사유와 함께 남고, unblock·advance 가 지운다 (issue #47).

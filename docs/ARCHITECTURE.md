@@ -134,7 +134,8 @@ python3 <pipeline.py> run   # red 실행 → 멈춤(실패 확인) → 다시 ru
 `CLAUDE.md` 와 그 `@import`(setup 이 넣었다면 `GUARDRAILS.md` 포함)는 worktree root 에서 띄우니 자동 로드돼 다시 넣지 않아요. plugin 의 Bash 가드 훅도
 `--dangerously-skip-permissions` 아래에서 그대로 걸려요(1회 실증, issue #46).
 
-`run` 은 스킬 stage 마다 `phases/<slug>/stage-<name>-output.json` 에 로그를 남기고,
+`run` 은 스킬 stage 마다 `phases/<slug>/stage-<name>-output.json` 에 로그를 남기고, 서브세션의 마지막 출력(1000자)을 그 stage 의 summary 로 남겨요 — 서브세션이 스스로 `advance --summary` 했으면 그쪽을 그대로 둬요 (#49).
+
 멈춘 자리에서 사람이 처리 후 다시 `run`/`advance` 하면 이어서 진행해요.
 
 ### phase.json
@@ -147,7 +148,7 @@ python3 <pipeline.py> run   # red 실행 → 멈춤(실패 확인) → 다시 ru
     {"name":"plan-review-ceo","action":"/plan-ceo-review","status":"pending"}, … ] }
 ```
 
-`cursor` 가 현재 stage 인덱스예요. red/green record 는 `hint` 필드(TDD 지시문)를 추가로 가져요.
+`cursor` 가 현재 stage 인덱스예요. plan·verify·red/green record 는 `hint` 필드(작성 규칙·TDD 지시문)를 추가로 가져요 — `status` 출력과 `run` 프롬프트에 함께 실려요.
 `status` 는 `pending`/`completed` 외에 `error`(실패)·`blocked`(사람 개입 대기)가 있고, 둘은 `reason`·`marked_at` 을
 함께 가져요. `unblock` 은 `pending` 으로 되돌리고, `advance` 는 두 필드를 지우며 `completed` 로 넘겨요 (issue #47).
 `phases/` 아래는 `plan.md` 까지 전부 커밋하지 않아요. gitignore 규칙도 두지 않아서 `git status` 에
